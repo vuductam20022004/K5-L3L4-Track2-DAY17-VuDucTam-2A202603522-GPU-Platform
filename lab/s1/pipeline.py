@@ -19,8 +19,6 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 import torchvision
-import torchvision.transforms as T
-from PIL import Image
 
 from lab.common import DATA
 
@@ -28,7 +26,6 @@ IMAGE_SIZE = 64          # the camera crop size used at the sorting station
 BATCH_SIZE = 16
 INFER_BATCH = 64
 NUM_WORKERS = 0
-AMP_ENABLED = True
 MEAN, STD = (0.491, 0.482, 0.447), (0.247, 0.243, 0.262)
 
 
@@ -36,18 +33,52 @@ class ParcelImages(torch.utils.data.Dataset):
     def __init__(self, split: str):
         d = np.load(DATA / "cifar10k.npz")
         self.x, self.y = d[f"x_{split}"], d[f"y_{split}"]
-        self.tf = T.Compose([T.ToTensor(), T.Normalize(MEAN, STD)])
 
     def __len__(self):
         return len(self.y)
 
     def __getitem__(self, i):
-        img = Image.fromarray(self.x[i]).resize((IMAGE_SIZE, IMAGE_SIZE), Image.BILINEAR)
-        return self.tf(img), int(self.y[i])
+        return torch.from_numpy(self.x[i]).permute(2, 0, 1), int(self.y[i])
+
+
+def _resize_images(x):
+    """Batched equivalent of the baseline RGB PIL bilinear resize.
+
+    Pillow quantises to 8-bit after each separable pass. Preserve that rounding
+    so changing preprocessing location does not change the intended pixels.
+    """
+    x = x.to(dtype=torch.float32)
+    height, width = x.shape[-2:]
+    if width != IMAGE_SIZE:
+        x = F.interpolate(x, size=(height, IMAGE_SIZE), mode="bilinear",
+                          align_corners=False, antialias=True)
+        x = torch.floor(x + 0.5).clamp_(0, 255)
+    if height != IMAGE_SIZE:
+        x = F.interpolate(x, size=(IMAGE_SIZE, IMAGE_SIZE), mode="bilinear",
+                          align_corners=False, antialias=True)
+        x = torch.floor(x + 0.5).clamp_(0, 255)
+    return x
+
+
+def _prepare_images(x):
+    if x.dtype != torch.uint8:
+        return x
+    x = _resize_images(x).div_(255.0)
+    mean = x.new_tensor(MEAN).view(1, 3, 1, 1)
+    std = x.new_tensor(STD).view(1, 3, 1, 1)
+    return x.sub_(mean).div_(std)
+
+
+def _preprocess_model_input(_model, inputs):
+    return (_prepare_images(inputs[0]), *inputs[1:])
 
 
 def build_model() -> torch.nn.Module:
-    return torchvision.models.resnet18(num_classes=10)
+    model = torchvision.models.resnet18(num_classes=10)
+    # A hook keeps state_dict keys identical to the frozen ResNet reference and
+    # applies the same preprocessing in training, inference and profiling.
+    model.register_forward_pre_hook(_preprocess_model_input)
+    return model
 
 
 def make_optimizer(model):
@@ -67,16 +98,12 @@ def infer_loader():
 def train_one_epoch(model, opt, loader, device) -> list[float]:
     model.train()
     losses = []
-    use_amp = AMP_ENABLED and device.type == "cuda"
-    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
     for step, (x, y) in enumerate(loader):
         x, y = x.to(device), y.to(device)
-        with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=use_amp):
-            loss = F.cross_entropy(model(x), y)
+        loss = F.cross_entropy(model(x), y)
         opt.zero_grad()
-        scaler.scale(loss).backward()
-        scaler.step(opt)
-        scaler.update()
+        loss.backward()
+        opt.step()
         losses.append(loss.item())
         if step % 100 == 0:
             print(f"  step {step:4d}  loss {np.mean(losses[-100:]):.3f}")
@@ -89,6 +116,4 @@ def prepare_for_inference(model, device):
 
 @torch.no_grad()
 def infer_step(model, x):
-    with torch.autocast(device_type=x.device.type, dtype=torch.float16,
-                        enabled=AMP_ENABLED and x.device.type == "cuda"):
-        return model(x)
+    return model(x)

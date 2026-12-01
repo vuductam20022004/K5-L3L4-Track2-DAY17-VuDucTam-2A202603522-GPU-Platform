@@ -1,0 +1,7 @@
+{
+  "tag": "gpu_preprocess",
+  "data_wait_ms": 1.2088000075891614,
+  "compute_ms": 39.959699963219464,
+  "time": 1796135874.0459065,
+  "device": "cuda"
+}

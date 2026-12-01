@@ -1,0 +1,22 @@
+{
+  "valid": true,
+  "kind": "preprocessing_correctness_not_benchmark",
+  "reference": "independent PIL bilinear resize, ToTensor and Normalize from frozen reference constants",
+  "device": "cuda",
+  "split_counts": {
+    "train": 10000,
+    "test": 2000
+  },
+  "images_checked": 12000,
+  "pixel_values_checked": 147456000,
+  "different_pixel_values": 0,
+  "max_pixel_error": 0,
+  "max_normalised_abs_error": 4.76837158203125e-07,
+  "state_dict_keys_match_reference": true,
+  "forward_hook_matches_explicit_preprocessing": true,
+  "independent_forward_max_abs_error": 0.0004138350486755371,
+  "independent_forward_prediction_matches": 8,
+  "independent_forward_samples": 8,
+  "pipeline_sha": "6f83fc8b9b1aef1e",
+  "time": 1796135764.437859
+}
