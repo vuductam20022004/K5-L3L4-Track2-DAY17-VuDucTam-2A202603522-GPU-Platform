@@ -1,0 +1,114 @@
+# CP5 LogiX-VN · Vũ Đức Tâm · 2A202603522.
+# Thiết kế có AI hỗ trợ để học viên đọc duyệt; chưa triển khai cluster.
+# Evidence là số đo thật; tải, production capacity/cold start và giá là giả định.
+app:
+  name: "LogiX-VN: phân loại ảnh crop kiện hàng cho 100 camera"
+  one_line: "Camera gửi một crop và parcel_id; API kiểm tra, GPU phân loại, writer lưu kết quả idempotent cho hệ thống chia tuyến."
+load:
+  peak_rps: 2000
+  peak_to_avg: 5
+  slo_p95_ms: 500
+  assumption_why: >-
+    Từ prototype một camera tối đa 20 crop/s lên 100 camera đồng thời là 100×;
+    giả định 4 giờ/ngày ở 2000 rps và 20 giờ ở 80 rps cho trung bình 400 rps.
+    Đây là kịch bản planning chưa có traffic production; một request là một crop,
+    không phải một batch. Cần xác nhận bằng camera thật và load test.
+tiers:
+  - name: ingress-api
+    kind: Deployment
+    bound: io
+    load_share: 1.0
+    per_replica_rps: 400
+    target_util: 0.7
+    replicas_peak: 8
+    replicas_min: 2
+    operational_replicas_peak: 9
+    latency_s: 0.025
+    in_flight: 50
+    cold_start_s: 10
+    cold_headroom_requests: 20000
+    scale_signal: queue_depth
+    gpu: {type: none, per_replica: 0, sharing: none}
+    capacity_source: "Giả định 400 rps/pod cho crop <=4 KiB; chưa benchmark API."
+  - name: parcel-gpu
+    kind: Deployment
+    bound: gpu
+    load_share: 1.0
+    per_replica_rps: 1303.4675887575654
+    target_util: 0.7
+    replicas_peak: 3
+    replicas_min: 2
+    operational_replicas_peak: 4
+    latency_s: 0.1
+    in_flight: 200
+    cold_start_s: 20
+    cold_headroom_requests: 40000
+    scale_signal: queue_depth
+    gpu: {type: "NVIDIA GeForce RTX 2050 4 GB (reference class)", per_replica: 1, sharing: dedicated}
+    capacity_source: "Giả định serving X = 0.25 × X_gpu_img_s đo ở S1; không coi đây là capacity production đã đo."
+  - name: result-writer
+    kind: Deployment
+    bound: io
+    load_share: 1.0
+    per_replica_rps: 600
+    target_util: 0.7
+    replicas_peak: 5
+    replicas_min: 2
+    operational_replicas_peak: 6
+    latency_s: 0.02
+    in_flight: 40
+    cold_start_s: 8
+    cold_headroom_requests: 16000
+    scale_signal: queue_depth
+    gpu: {type: none, per_replica: 0, sharing: none}
+    capacity_source: "Giả định async writer 600 metadata upsert/s/pod; DB và broker phải load test riêng."
+evidence:
+  from_s1:
+    X_gpu_img_s: 5213.870355030262
+    T_cold_s: 0.17304379993584007
+  from_s2:
+    queue_policy_p95_wait_s: 3
+    cpu_policy_p95_wait_s: 113
+cost:
+  gpu_hour_usd: 0.10
+  gpu_hours_per_day_min: 48
+  gpu_hours_per_day_peak: 96
+  usd_per_1k_requests: 0.00038194444444444446
+  gpu_hours_per_day_scheduled: 56
+  daily_requests: 34560000
+  gpu_only_usd_per_1k_requests: 0.00016203703703703703
+  scheduled_total_usd_per_day: 13.2
+  io_pod_hour_usd: 0.02
+  managed_services_usd_per_hour: 0.20
+  price_basis: "Đơn giá quy ước cho bài toán ngân sách nội bộ, không phải báo giá nhà cung cấp hoặc chi phí local đã đo."
+planning:
+  initial_cameras: 1
+  target_cameras: 100
+  crops_per_camera_peak_rps: 20
+  crop_payload_limit_bytes: 4096
+  throughput_derating_from_s1: 0.25
+  queue_wait_budget_s: 0.1
+  max_batch_size: 64
+  max_batch_delay_ms: 20
+  prewarm_lead_s: 120
+  warm_peak_replicas: {ingress-api: 9, parcel-gpu: 4, result-writer: 6}
+  local_model_cold_headroom_requests: 346.08759987168014
+  production_cold_assumption_s: 20
+  gpu_replica_hard_max: 6
+  gpu_quota_including_rollout_surge: 7
+failure_modes:
+  - what: "Ảnh mờ, che nhãn hoặc camera lệch ánh sáng làm phân loại sai tuyến."
+    detect: "Tỷ lệ ảnh bị quality gate từ chối, confidence thấp và kiểm toán nhãn thật theo camera."
+    respond: "Chặn auto-route, yêu cầu chụp lại hoặc đưa kiểm tra thủ công; hiệu chỉnh camera/model trước bật lại."
+  - what: "Crop lớn hoặc batch vượt VRAM 4 GB gây CUDA OOM."
+    detect: "CUDA OOM counter, GPU memory và inference error theo model version."
+    respond: "Giới hạn crop/batch, bỏ Ready khi CUDA/model lỗi, đưa việc về queue; retry hữu hạn theo ID và rollback cấu hình."
+  - what: "Camera gửi lại cùng kiện khi timeout, hoặc consumer nhận lại sau crash."
+    detect: "Duplicate parcel_id/frame_version/model_version và tỷ lệ redelivery của broker."
+    respond: "Unique idempotency key, upsert giao dịch, ACK sau commit; không mở cổng chia tuyến lần hai."
+  - what: "Burst khi GPU pod còn Starting làm vượt deadline phản hồi 500 ms."
+    detect: "Oldest queue age, request deadline miss, pending/ready replica và thời gian startup."
+    respond: "Prewarm 120 s trước ca, giữ GPU dự phòng; giảm nhịp camera/429 khi queue quá hạn và xử lý thủ công thay vì báo thành công trễ."
+  - what: "Rollout model sai checksum hoặc khác schema lớp so với bộ chia tuyến."
+    detect: "Checksum/schema mismatch tại startup và canary sai khác trên bộ ảnh giữ lại."
+    respond: "Không Ready, dừng rollout, rollback version đồng bộ model và nhãn; cô lập kết quả nghi sai."

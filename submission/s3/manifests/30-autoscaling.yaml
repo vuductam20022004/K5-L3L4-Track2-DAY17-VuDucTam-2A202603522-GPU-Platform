@@ -1,0 +1,68 @@
+# External metrics require a configured adapter; these names are an application contract.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: parcel-gpu
+  namespace: logix-prod
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: parcel-gpu}
+  minReplicas: 2
+  maxReplicas: 6
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies: [{type: Pods, value: 4, periodSeconds: 15}]
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies: [{type: Pods, value: 1, periodSeconds: 60}]
+  metrics:
+    - type: External
+      external:
+        metric:
+          name: logix_infer_queue_depth
+          selector: {matchLabels: {application: logix-prod}}
+        target: {type: AverageValue, averageValue: "50"}
+    - type: External
+      external:
+        metric:
+          name: logix_infer_arrival_rps
+          selector: {matchLabels: {application: logix-prod}}
+        target: {type: AverageValue, averageValue: "910"}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ingress-api
+  namespace: logix-prod
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: ingress-api}
+  minReplicas: 2
+  maxReplicas: 12
+  behavior:
+    scaleDown: {stabilizationWindowSeconds: 300}
+  metrics:
+    - type: External
+      external:
+        metric:
+          name: logix_ingress_arrival_rps
+          selector: {matchLabels: {application: logix-prod}}
+        target: {type: AverageValue, averageValue: "280"}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: result-writer
+  namespace: logix-prod
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: result-writer}
+  minReplicas: 2
+  maxReplicas: 10
+  behavior:
+    scaleDown: {stabilizationWindowSeconds: 300}
+  metrics:
+    - type: External
+      external:
+        metric:
+          name: logix_persist_arrival_rps
+          selector: {matchLabels: {application: logix-prod}}
+        target: {type: AverageValue, averageValue: "420"}

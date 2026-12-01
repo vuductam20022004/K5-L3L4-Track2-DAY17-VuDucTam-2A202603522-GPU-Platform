@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parcel-gpu
+  namespace: logix-prod
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  progressDeadlineSeconds: 180
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector:
+    matchLabels: {app: parcel-gpu}
+  template:
+    metadata:
+      labels: {app: parcel-gpu}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      nodeSelector:
+        logix.vn/gpu-class: rtx2050-4gb-qualified
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: {app: parcel-gpu}
+      containers:
+        - name: inference
+          # No application image was built/published as part of this design lab.
+          image: example.invalid/logix/parcel-inference:cp5
+          ports: [{name: http, containerPort: 8080}]
+          envFrom:
+            - configMapRef: {name: logix-runtime}
+          env:
+            - name: QUEUE_DSN
+              valueFrom:
+                secretKeyRef: {name: logix-connections, key: queue-dsn}
+          resources:
+            requests: {cpu: "2", memory: 2Gi, nvidia.com/gpu: 1}
+            limits: {cpu: "4", memory: 4Gi, nvidia.com/gpu: 1}
+          # Application contract: /startupz and /readyz return 200 only after
+          # artifact checksum/schema verification, CUDA model load and warmup.
+          startupProbe:
+            httpGet: {path: /startupz, port: http}
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 2
+            timeoutSeconds: 1
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: {path: /livez, port: http}
+            periodSeconds: 10
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: parcel-gpu
+  namespace: logix-prod
+spec:
+  selector: {app: parcel-gpu}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: parcel-gpu
+  namespace: logix-prod
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {app: parcel-gpu}

@@ -1,0 +1,32 @@
+{
+  "kind": "static_design_arithmetic_cross_manifest_checks_not_deployment",
+  "time": 1796140471.9872134,
+  "valid": true,
+  "s3_checks": [
+    22,
+    22
+  ],
+  "script_estimate": [
+    67,
+    67
+  ],
+  "frozen_ok": true,
+  "source_hash_normalization": "CRLF to LF, matching .gitattributes",
+  "source_sha256": {
+    "submission/s3/design.yaml": "b12c51173f54c09a170b7cc4b4dfae99871eaa351c224b70f517d1bc185c9e70",
+    "submission/s3/DESIGN.md": "6e2ff85f1e593c45b523d2c87070a83ce2f89816c2c0f741bf7dd1bfd021c80b",
+    "submission/s3/check_design.py": "ba5bb3515cf1e19620e3dbc2227768034c6468731c548769f6ed780c2d542b0c",
+    "submission/s3/manifests/00-platform.yaml": "1f5ce8a2a04c812b13583157f6c7b60ad17ffa15ef6abc2f990114cc152c6d66",
+    "submission/s3/manifests/10-inference.yaml": "06f0b196eff03a4aeded849a95fc9a3f851985edce0e1e22f6183852d09fe45c",
+    "submission/s3/manifests/20-io-tiers.yaml": "4c8a82d5157c3e9cac1f1c7babc43eda3b4a5e00442c725ed947765c1caa58f0",
+    "submission/s3/manifests/30-autoscaling.yaml": "5b9d18f218e572522e26da3b94d69c65796dec9f144ac46442ba5235c9f654bb"
+  },
+  "unverified_runtime": [
+    "image/model artifacts",
+    "real GPU cluster",
+    "readiness endpoint implementation",
+    "Kubernetes API schema/server-side dry-run",
+    "metrics adapter",
+    "production capacity/SLO/prices"
+  ]
+}
