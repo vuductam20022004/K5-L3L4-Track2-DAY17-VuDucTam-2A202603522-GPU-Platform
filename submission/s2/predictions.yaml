@@ -1,0 +1,33 @@
+# S2 · Dự đoán trước matrix · Vũ Đức Tâm · MSSV 2A202603522.
+
+n_workers: 8
+w1_route_cost:
+  threads: 0.95
+  processes: 3.5
+  async: 0.98
+  why: >-
+    W1 là vòng tính Python thuần trên CPython 3.12 có GIL nên threads dự kiến
+    không tăng tốc và có thêm overhead; processes có interpreter/GIL riêng nên
+    tận dụng nhiều lõi nhưng chỉ dự đoán 3,5× thay vì 8× do chi phí spawn,
+    truyền task và chỉ có 16 task; async chạy CPU trực tiếp trong event loop
+    không có điểm await bên trong task nên dự kiến gần tuần tự.
+w2_checksum:
+  threads: 3.5
+  processes: 2.5
+  async: 0.98
+  why: >-
+    hashlib nhả GIL khi update hơn 2047 byte, trong khi W2 dùng khối 1 MiB,
+    nên threads có thể tính song song; processes cũng có thể song song nhưng
+    dự đoán thấp hơn threads vì phải spawn và giao tiếp giữa process với chỉ
+    16 task; mức tăng còn tùy tài nguyên CPU và chi phí thực thi, còn async
+    vẫn gọi hàm hash đồng bộ trên một thread event loop nên gần tuần tự.
+w3_remote_call:
+  threads: 6.0
+  processes: 4.0
+  async: 6.5
+  why: >-
+    W3 chủ yếu chờ phản hồi server 60 ms nên threads, processes và async đều
+    có thể chồng lấp thời gian chờ; với 96 task và giới hạn 8 tác vụ đồng thời,
+    dự đoán threads 6× và async 6,5×, thấp hơn lý tưởng 8× vì chi phí socket,
+    lập lịch và server, còn processes 4× do thêm chi phí spawn và truyền task;
+    async cần dùng coroutine IO và semaphore để không vượt 8 yêu cầu cùng lúc.
