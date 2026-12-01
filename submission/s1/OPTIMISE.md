@@ -1,16 +1,17 @@
-# S1 — Baseline và kết quả thử nghiệm H1–H2
+# S1 — Baseline và kết quả thử nghiệm H1–H3
 
 > Vũ Đức Tâm — MSSV 2A202603522.
 
 ## 1. Phạm vi hiện tại và bằng chứng
 
-Hiện có ba tag: **`baseline`**, **`workers2`** và **`infer64`**. Đã có hai lượt thử hợp lệ ngoài baseline: H1 đổi số worker, H2 đổi batch inference so với đối chứng baseline. Chưa export tag tốt nhất thành `results/s1.json`.
+Hiện có bốn tag: **`baseline`**, **`workers2`**, **`infer64`** và **`amp_fp16`**. Đã có ba lượt thử hợp lệ ngoài baseline: H1 đổi số worker, H2 đổi batch inference so với baseline, H3 bật AMP FP16 so với H2. Đủ số lượt thực nghiệm tối thiểu; chuẩn bị chọn/export tag phù hợp.
 
 - [Benchmark baseline](../../results/s1/bench_baseline.json): cấu hình, train, inference và guard tính đúng.
 - [Profile baseline summary](../../results/s1/profile_baseline_summary.json): median thời gian chờ dữ liệu và nhóm truyền/tính toán.
 - [Benchmark workers2](../../results/s1/bench_workers2.json): kết quả train/inference của H1.
 - [Profile workers2 summary](../../results/s1/profile_workers2_summary.json): kiểm tra thay đổi thời gian chờ dữ liệu.
 - [Benchmark infer64](../../results/s1/bench_infer64.json): kết quả H2 với batch inference 64 và worker 0.
+- [Benchmark amp_fp16](../../results/s1/bench_amp_fp16.json): kết quả H3 bật AMP FP16 trên cấu hình H2.
 - [Stack GPU](STACK.md): môi trường thực thi và tương thích.
 - Trace của hai tag có tại `results/s1/trace_baseline.json` và `results/s1/trace_workers2.json` trên máy local; trace lớn và checkpoint `.pt` được Git bỏ qua theo cấu hình repo.
 
@@ -29,7 +30,7 @@ Thời điểm ghi trong JSON, quy đổi GMT+7: baseline ngày 01/12/2026 lúc 
 | Số bước train | 625 |
 | `pipeline_sha` trong benchmark, 16 ký tự đầu | `39106c29a962b173` |
 
-Cấu hình baseline được giữ trong commit `5bc4d62`; H1 có hash `65dcbf5c316b1cb3`, được lưu trong commit `29779ae`. Code hiện tại là H2: `NUM_WORKERS = 0`, `INFER_BATCH = 64`, hash `604becfe4ad73937`, khớp benchmark `infer64`. Raw baseline và các bằng chứng H1 được giữ nguyên.
+Cấu hình baseline được giữ trong commit `5bc4d62`; H1 được lưu tại `29779ae`, H2 tại `5383d9b`. Tại bước ghi nhận H3, code bật AMP FP16 có hash `b82b7cc9a60d7559`, khớp benchmark `amp_fp16`; worker 0, batch train 16, batch inference 64 giữ nguyên so với H2. Các bằng chứng trước đó được giữ nguyên.
 
 ## 3. Kết quả baseline
 
@@ -182,11 +183,53 @@ Loss phần cuối tăng **5,32%**, vẫn đạt guard `1.15 × baseline.loss_ta
 
 **Diễn giải:** H2 cải thiện throughput inference trong lượt đo này, đồng thời làm latency theo batch tăng. Kết quả phù hợp với giả thuyết batching, nhưng chưa có phép đo riêng mức sử dụng GPU hoặc peak VRAM để xác nhận cơ chế và mức dùng bộ nhớ.
 
-**Quyết định hiện tại:** `infer64` có throughput inference cao nhất trong ba tag đã đo; đây là ứng viên hiện tại, chưa phải lựa chọn cuối cho mọi SLO. Chưa bắt đầu H3 hoặc export `results/s1.json`.
+**Quyết định tại mốc H2:** `infer64` có throughput inference cao nhất trong ba tag lúc đó; đã lưu code và kết quả trong commit `5383d9b` trước khi bắt đầu H3. Vẫn cần cân nhắc SLO khi chọn cấu hình cuối.
 
-## 10. Các yêu cầu CP2 còn lại
+## 10. H3 — Kế hoạch AMP FP16 trước khi sửa
 
-- Đã có hai lượt thử hợp lệ ngoài baseline là `workers2` và `infer64`; cần ít nhất một lượt hợp lệ tiếp theo để đạt yêu cầu tối thiểu ba lượt. Mỗi lượt thay một yếu tố so với đối chứng đã nêu và giữ tag/commit tương ứng.
+Đối chứng trực tiếp của H3 là H2, đã lưu trong commit `5383d9b`, hash pipeline `604becfe4ad73937`.
+
+**Giả thuyết:** AMP FP16 có thể giảm chi phí tính toán GPU trong train và inference. Dùng autocast cho forward/loss và GradScaler khi train, giữ trọng số model ở FP32; không ép toàn model sang half. Backward đặt ngoài autocast theo [hướng dẫn PyTorch 2.6](https://docs.pytorch.org/docs/2.6/amp.html). Đây là một thay đổi về chế độ precision, không ghép thêm tối ưu dữ liệu/layout.
+
+| Nội dung | Kế hoạch H3 |
+|---|---|
+| Một yếu tố thay đổi so với H2 | FP32 → AMP FP16 trên CUDA, điều khiển bởi `AMP_ENABLED` |
+| Giữ nguyên | Worker 0, batch train 16, batch inference 64, model, optimizer/LR, dữ liệu, preprocessing, layout và harness |
+| Tag | `amp_fp16` |
+| Guard | GPU hợp lệ, agreement ≥98%, loss phần cuối không vượt guard so với baseline |
+| Đánh đổi cần đo | Throughput, p95 theo batch, cold start và sai khác dự đoán/loss |
+| Trạng thái khi ghi kế hoạch | Chưa sửa code AMP hoặc chạy tag này |
+
+So sánh H3/H2 để xem tác động precision; speed-up H3/baseline là kết quả kết hợp batch inference của H2 với AMP của H3. Không chạy profiler frozen để khẳng định hiệu quả AMP: vòng train của profiler là FP32 tham chiếu và không gọi `train_one_epoch` đã sửa. Hiệu quả H3 phải lấy từ benchmark.
+
+## 11. Kết quả H3 — `amp_fp16`
+
+Chỉ đổi chế độ precision trên cấu hình H2: `AMP_ENABLED = True`, autocast FP16 cho forward/loss và inference, GradScaler khi train. Không thay batch, worker, optimizer, dữ liệu, preprocessing hoặc layout. Trọng số model giữ FP32 và checkpoint được benchmark lưu theo contract. Codex thực hiện theo yêu cầu học viên; phần tổng hợp và diễn giải dưới đây có AI hỗ trợ, chờ học viên kiểm chứng.
+
+Đã chạy `s1 bench --tag amp_fp16` và `s1 report`. Không chạy profile frozen để khẳng định AMP, vì vòng train của profiler vẫn là FP32 tham chiếu.
+
+| Chỉ số | Đối chứng H2 | H3, `amp_fp16` |
+|---|---:|---:|
+| Thời gian train | 15,892307 s | 15,982074 s |
+| Throughput train | 629,235273 ảnh/s | 625,701035 ảnh/s |
+| Loss trung bình phần cuối | 1,922611 | 1,855491 |
+| Throughput inference | 2.878,443338 ảnh/s | 2.480,384807 ảnh/s |
+| p50 theo batch inference | 8,506150 ms | 6,409800 ms |
+| p95 theo batch inference | 8,736100 ms | 14,769340 ms |
+| Cold start trong phạm vi benchmark | 0,160310 s | 0,179664 s |
+| Agreement với tham chiếu FP32 | 99,95% | 99,95% |
+
+H3 hợp lệ trên GPU, agreement `0.9995` đạt guard 98%, loss phần cuối tăng khoảng **1,64% so với baseline** và đạt guard 15%. Có đủ 10.000 ảnh train, 2.000 ảnh test.
+
+So với H2, throughput train là **0,994383×**, inference là **0,861710×**. So với baseline, lần lượt là **1,077479×** và **1,504826×**; tỷ lệ inference so với baseline bao gồm cả batch 64 của H2, không phải hiệu quả riêng của AMP.
+
+**Diễn giải:** AMP làm p50 theo batch thấp hơn trong lượt này nhưng p95 cao hơn và throughput inference thấp hơn H2. Train gần tương đương H2; một lượt đo chưa đủ để diễn giải chênh lệch nhỏ này như hiệu quả ổn định. Chưa đo tách từng loại chi phí của autocast, GradScaler hoặc mức sử dụng GPU; không kết luận FP16 luôn nhanh hơn hoặc luôn chậm hơn.
+
+**Quyết định:** không chọn H3 thay H2 cho tải đang đo. Giữ code và raw kết quả H3 làm bằng chứng; chọn lại H2 vì có throughput inference cao hơn, p95 và cold start cũng thấp hơn H3. Chuẩn bị phục hồi đúng code H2 trước khi export.
+
+## 12. Trạng thái hoàn tất thực nghiệm CP2
+
+- Đã có ba lượt thử hợp lệ ngoài baseline: `workers2`, `infer64`, `amp_fp16`. Mỗi lượt giữ đối chứng được nêu ở kế hoạch và có raw kết quả tương ứng.
 - Đã có bằng chứng một thay đổi không giúp ích là H1. Học viên cần kiểm chứng và tự diễn đạt phần giải thích khi hoàn thiện bài nộp.
-- So sánh, tự giải thích các lượt đo, chọn tag phù hợp rồi export `results/s1.json`.
+- Đã so sánh các lượt và chọn `infer64`; còn thực hiện export và ghi nhận kết quả tự kiểm S1 tại bước chốt.
 - Giữ nguyên raw JSON, baseline, timestamp, hash và code tương ứng từng tag; không ghi đè baseline để thay kết quả cũ.
