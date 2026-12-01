@@ -1,15 +1,16 @@
-# S1 — Baseline và kết quả thử nghiệm H1
+# S1 — Baseline và kết quả thử nghiệm H1–H2
 
 > Vũ Đức Tâm — MSSV 2A202603522.
 
 ## 1. Phạm vi hiện tại và bằng chứng
 
-Hiện có hai tag: **`baseline`** và **`workers2`**. Đã thực hiện một lượt thử tối ưu: chỉ đổi `NUM_WORKERS` từ 0 lên 2. Chưa export tag tốt nhất thành `results/s1.json`.
+Hiện có ba tag: **`baseline`**, **`workers2`** và **`infer64`**. Đã có hai lượt thử hợp lệ ngoài baseline: H1 đổi số worker, H2 đổi batch inference so với đối chứng baseline. Chưa export tag tốt nhất thành `results/s1.json`.
 
 - [Benchmark baseline](../../results/s1/bench_baseline.json): cấu hình, train, inference và guard tính đúng.
 - [Profile baseline summary](../../results/s1/profile_baseline_summary.json): median thời gian chờ dữ liệu và nhóm truyền/tính toán.
 - [Benchmark workers2](../../results/s1/bench_workers2.json): kết quả train/inference của H1.
 - [Profile workers2 summary](../../results/s1/profile_workers2_summary.json): kiểm tra thay đổi thời gian chờ dữ liệu.
+- [Benchmark infer64](../../results/s1/bench_infer64.json): kết quả H2 với batch inference 64 và worker 0.
 - [Stack GPU](STACK.md): môi trường thực thi và tương thích.
 - Trace của hai tag có tại `results/s1/trace_baseline.json` và `results/s1/trace_workers2.json` trên máy local; trace lớn và checkpoint `.pt` được Git bỏ qua theo cấu hình repo.
 
@@ -28,7 +29,7 @@ Thời điểm ghi trong JSON, quy đổi GMT+7: baseline ngày 01/12/2026 lúc 
 | Số bước train | 625 |
 | `pipeline_sha` trong benchmark, 16 ký tự đầu | `39106c29a962b173` |
 
-Cấu hình baseline được giữ trong commit `5bc4d62` — `S1: baseline`. Code hiện tại đang là cấu hình `workers2`, có `pipeline_sha` là `65dcbf5c316b1cb3`, khớp benchmark H1. Raw baseline và profile baseline được giữ nguyên.
+Cấu hình baseline được giữ trong commit `5bc4d62`; H1 có hash `65dcbf5c316b1cb3`, được lưu trong commit `29779ae`. Code hiện tại là H2: `NUM_WORKERS = 0`, `INFER_BATCH = 64`, hash `604becfe4ad73937`, khớp benchmark `infer64`. Raw baseline và các bằng chứng H1 được giữ nguyên.
 
 ## 3. Kết quả baseline
 
@@ -127,11 +128,65 @@ Một cách giải thích phù hợp với cấu hình và cold start tăng từ
 
 Đây là diễn giải có AI hỗ trợ từ số liệu hiện có, không phải phép đo tách riêng từng nguyên nhân. Chưa định lượng phần chênh lệch do startup, IPC, lập lịch CPU/GPU hoặc biến động giữa các lần chạy; không kết luận rằng thêm worker luôn chậm trên mọi máy hay bộ dữ liệu.
 
-**Quyết định:** không chọn `workers2` làm cấu hình tốt hơn baseline cho tải đang đo. Giữ nguyên lượt này làm bằng chứng về một thay đổi không giúp ích. Code tạm giữ `NUM_WORKERS = 2` để lưu mốc khớp benchmark H1; chưa revert, chưa export `workers2` và chưa bắt đầu H2.
+**Quyết định tại mốc H1:** không chọn `workers2` làm cấu hình tốt hơn baseline. Đã lưu lượt này cùng code hai worker trong commit `29779ae` làm bằng chứng một thay đổi không giúp ích. Sau đó trả loader về baseline để chuẩn bị H2 theo mục 8; không export `workers2`.
 
-## 8. Các yêu cầu CP2 còn lại
+## 8. H2 — Giả thuyết và kế hoạch trước khi sửa
 
-- Đã có một lượt thử hợp lệ ngoài baseline là `workers2`; cần ít nhất hai lượt hợp lệ tiếp theo để đạt yêu cầu tối thiểu ba lượt. Mỗi lượt thay một yếu tố và giữ tag/commit tương ứng.
+H1 được lưu trong commit `29779ae`. Vì cấu hình hai worker không cải thiện hiệu năng toàn lượt, H2 dùng **baseline** làm đối chứng, không dùng H1 làm đối chứng để quy tác động cho batch.
+
+**Giả thuyết:** tăng batch inference từ 16 lên 64 có thể tận dụng GPU tốt hơn và giảm chi phí gọi model tính trên mỗi ảnh. Đánh đổi có thể là latency của cả batch và mức dùng VRAM tăng. Đây là giả thuyết cần đo, chưa có kết quả H2 khi ghi kế hoạch này.
+
+| Nội dung | Kế hoạch H2 |
+|---|---|
+| Chuẩn bị đối chứng | Trả `NUM_WORKERS` từ 2 về 0, xác nhận hash code khớp baseline `39106c29a962b173` trước khi đổi batch |
+| Một yếu tố thay đổi so với baseline | `INFER_BATCH`: 16 → 64 |
+| Giữ nguyên so với baseline | `NUM_WORKERS = 0`, `BATCH_SIZE = 16`, ảnh 64×64, model, optimizer, precision, dữ liệu và harness |
+| Tag dự kiến | `infer64` |
+| Chỉ số chính | Throughput inference, p50/p95 theo batch, cold start và agreement |
+| Kiểm tra train | Chạy benchmark đầy đủ để giữ bằng chứng loss/device; không kỳ vọng tăng tốc train do chỉ đổi batch inference |
+| Trạng thái khi ghi giả thuyết | Chưa đổi code hoặc chạy `infer64` |
+
+Việc trả về baseline là bước chuẩn bị đối chứng riêng, không được gán hiệu quả bỏ worker cho việc tăng batch. Khi đánh giá H2 sẽ so `infer64` với `baseline`, và đối chiếu cấu hình để xác nhận chỉ khác batch inference.
+
+## 9. Thực hiện và kết quả H2 — `infer64`
+
+Đã thực hiện hai bước riêng: trả `NUM_WORKERS` về 0 và xác nhận code khớp chính xác hash baseline `39106c29a962b173`; sau đó chỉ đổi `INFER_BATCH` từ 16 lên 64. Đối chiếu với source tại commit `5bc4d62` xác nhận H2 chỉ khác đúng batch inference. Không quy chênh lệch giữa H1 và H2 hoàn toàn cho batch, vì hai cấu hình đó còn khác số worker.
+
+Các lệnh đã chạy:
+
+```powershell
+$env:PYTHONUTF8 = '1'
+.\.venv\Scripts\python.exe -u run.py s1 bench --tag infer64
+.\.venv\Scripts\python.exe run.py s1 report
+```
+
+Không chạy thêm profile train cho H2: thay đổi nằm ở inference loader, còn cấu hình train giữ nguyên. Không trình bày profile baseline hoặc H1 thành profile của `infer64`.
+
+| Chỉ số | Baseline | H2, `infer64` |
+|---|---:|---:|
+| Batch inference / số worker | 16 / 0 | 64 / 0 |
+| Thời gian train | 17,220343 s | 15,892307 s |
+| Throughput train | 580,708519 ảnh/s | 629,235273 ảnh/s |
+| Loss trung bình 20% bước cuối | 1,825462 | 1,922611 |
+| Throughput inference | 1.648,286894 ảnh/s | 2.878,443338 ảnh/s |
+| p50 theo batch inference | 4,138700 ms | 8,506150 ms |
+| p95 theo batch inference | 6,764590 ms | 8,736100 ms |
+| Cold start trong phạm vi benchmark | 0,187098 s | 0,160310 s |
+| Agreement với tham chiếu FP32 | 100% | 99,95% |
+
+Từ giá trị đầy đủ trong JSON: speed-up inference **1,746324×**, throughput tăng **74,63%**; p95 của cả batch tăng **29,14%**. Đây là đánh đổi giữa throughput và latency theo batch, chưa phải p95 của request dịch vụ bao gồm chờ gom batch và các tầng khác.
+
+`valid: true`, `agreement_ok: true`. Agreement chính xác là `0.9995`, tương ứng 1.999/2.000 dự đoán khớp tham chiếu; vẫn đạt guard 98%. CLI làm tròn ba chữ số nên in `1.000`; không ghi nhận thành giá trị chính xác 100%. Chưa phân tích riêng dự đoán không khớp nên không khẳng định nguyên nhân của sai khác đó.
+
+Loss phần cuối tăng **5,32%**, vẫn đạt guard `1.15 × baseline.loss_tail_mean`. Train đủ 625 bước trên 10.000 ảnh, inference đủ 2.000 ảnh. Throughput train đo lại là **1,083565×** baseline, nhưng code/batch train và optimizer không đổi; không quy khác biệt thời gian hoặc loss train cho việc tăng batch inference.
+
+**Diễn giải:** H2 cải thiện throughput inference trong lượt đo này, đồng thời làm latency theo batch tăng. Kết quả phù hợp với giả thuyết batching, nhưng chưa có phép đo riêng mức sử dụng GPU hoặc peak VRAM để xác nhận cơ chế và mức dùng bộ nhớ.
+
+**Quyết định hiện tại:** `infer64` có throughput inference cao nhất trong ba tag đã đo; đây là ứng viên hiện tại, chưa phải lựa chọn cuối cho mọi SLO. Chưa bắt đầu H3 hoặc export `results/s1.json`.
+
+## 10. Các yêu cầu CP2 còn lại
+
+- Đã có hai lượt thử hợp lệ ngoài baseline là `workers2` và `infer64`; cần ít nhất một lượt hợp lệ tiếp theo để đạt yêu cầu tối thiểu ba lượt. Mỗi lượt thay một yếu tố so với đối chứng đã nêu và giữ tag/commit tương ứng.
 - Đã có bằng chứng một thay đổi không giúp ích là H1. Học viên cần kiểm chứng và tự diễn đạt phần giải thích khi hoàn thiện bài nộp.
 - So sánh, tự giải thích các lượt đo, chọn tag phù hợp rồi export `results/s1.json`.
 - Giữ nguyên raw JSON, baseline, timestamp, hash và code tương ứng từng tag; không ghi đè baseline để thay kết quả cũ.
