@@ -1,6 +1,6 @@
-# S2 — Kết quả CP3: matrix và scaling
+# S2 — Kết quả CP3–CP4: matrix, shard và autoscaling
 
-Vũ Đức Tâm — MSSV 2A202603522. Số đo được chạy thật bằng CLI trên máy local, không sửa tay JSON.
+Vũ Đức Tâm — MSSV 2A202603522. Số đo được chạy thật bằng CLI trên máy local, không sửa tay JSON. CP4 gồm shard chạy bằng process thật và autoscaling ; không nhận mô phỏng là số đo cụm production.
 
 ## 1. Dự đoán trước phép đo và môi trường
 
@@ -95,7 +95,7 @@ Thực tế `demo_spawn` được chẩn đoán/sửa trước commit dự đoá
 
 CP3 đã đủ dự đoán commit trước matrix, spawn chạy sạch, matrix 12/12, scaling 1/2/4/8, fit Amdahl và bản tổng hợp kết quả. Học viên đã đọc duyệt code/kết quả/báo cáo và yêu cầu commit/push. Mốc chốt kết quả là **`S2: matrix and scaling`**, sau commit dự đoán `e908488`.
 
-**CP4 chưa thực hiện:** chưa sửa/chạy shard, chưa viết/chạy `policy_queue`, chưa đo hai policy và chưa export `results/s2.json`. So sánh policy A/B sẽ bổ sung bằng số đo CP4; không coi FINDINGS này là hoàn chỉnh cho toàn S2 hoặc tự nhận điểm S2 tối đa.
+Tại mốc commit CP3, CP4 chưa thực hiện. Phần CP4 đã được triển khai sau đó; kế hoạch trước sửa và kết quả nằm ở mục 7–10 dưới đây.
 
 ## 6. Nguồn tham khảo
 
@@ -105,3 +105,104 @@ CP3 đã đủ dự đoán commit trước matrix, spawn chạy sạch, matrix 1
 - [Python 3.12 multiprocessing](https://docs.python.org/3.12/library/multiprocessing.html#safe-importing-of-main-module): spawn và bảo vệ main.
 - [Python 3.12 ProcessPoolExecutor](https://docs.python.org/3.12/library/concurrent.futures.html#concurrent.futures.ProcessPoolExecutor): yêu cầu pickle và import được main.
 - [Python 3.12 asyncio.gather](https://docs.python.org/3.12/library/asyncio-task.html#asyncio.gather), [Semaphore](https://docs.python.org/3.12/library/asyncio-sync.html#asyncio.Semaphore): thứ tự kết quả và giới hạn concurrency.
+
+## 7. CP4 — Kế hoạch trước khi sửa shard/policy
+
+Chẩn đoán trước sửa: `hash(str)` được salt theo process nên các worker spawn có thể bất đồng về nơi nhận một ID; key chỉ chứa depot khiến kho đông dồn vào một worker ngay cả khi hash ổn định. Dự kiến dùng toàn bộ ID làm key và SHA-256 UTF-8 modulo n. Kiểm tra lại bằng runner 6.000 kiện/4 process: mỗi kiện đúng một lần, không mất/trùng, imbalance ≤1,25. Thêm kiểm tra hash với các PYTHONHASHSEED khác nhau và dữ liệu sinh từ các seed khác để tránh chỉ đúng trên bộ mặc định.
+
+Policy dự kiến chỉ dùng quan sát hiện tại/lịch sử, không đọc seed/trace tương lai hoặc reference cost. Tính tốc độ tăng backlog từ hai lần quan sát, dự phóng backlog tới sau cold start, chia lượng việc này cho capacity và khoảng phục hồi `max(DECIDE_EVERY, cold_s)`. Target là worker Ready hiện có cộng số worker cần để xử lý backlog dự phóng; so với tổng Ready + Starting để không yêu cầu lại những worker đã cấp. Starting chỉ được tính là năng lực sắp có, không coi là đang phục vụ ngay. Khi không còn backlog, giữ worker trong cửa sổ `max(2·DECIDE_EVERY, cold_s)`, giữ pending worker tới Ready, rồi giảm từng nấc một nửa, tối thiểu MIN; clamp mọi target trong [MIN, MAX].
+
+Giả thuyết: queue policy phản ứng với nhu cầu IO ngay cả khi CPU thấp; giảm p95 wait và phần phạt, đổi lại có thể tốn nhiều worker-giây hơn CPU policy. So hai policy bằng cùng seed MSSV và `T_cold` thật từ S1. Kiểm tra thêm seed khác và cold 10/40 s theo yêu cầu đánh giá; các lượt này là mô phỏng replay, không phải benchmark GPU hoặc cụm production. Kế hoạch được ghi trước khi sửa/chạy queue policy; chưa có kết quả để kết luận.
+
+## 8. CP4 — Kết quả sửa shard
+
+`shard_key` trả toàn bộ ID gồm depot/route/sequence. `shard_of` dùng `int.from_bytes(sha256(key.encode("utf-8")).digest(), "big") % n`, từ chối n không dương. Không dùng `hash()` salt theo process và không gom toàn bộ một depot vào một key. Không sửa runner frozen, danh sách kiện hoặc đặt `PYTHONHASHSEED` cố định để che lỗi.
+
+| Chỉ số | Starter | Sau sửa |
+|---|---:|---:|
+| Tổng ID đầu vào | 6.000 | 6.000 |
+| ID xử lý đúng một lần | 2.336 | 6.000 |
+| ID bị trùng | 3.102 | 0 |
+| ID bị thiếu | 562 | 0 |
+| Số kiện worker 0/1/2/3 nhận | 4.255/3.603/341/341 | 1.513/1.485/1.464/1.538 |
+| Imbalance | 2,836667× | 1,025333× |
+
+Nguồn: [shard_starter.json](../../results/s2/shard_starter.json), [shard.json](../../results/s2/shard.json). Imbalance là `max(counts)/(6000/4)`, đạt ngưỡng ≤1,25. Wall time sau sửa 2,635584 s; không coi đây là bằng chứng tăng tốc vì starter làm sai và số lượt xử lý khác.
+
+Kiểm tra bổ sung trong [check_cp4.py](check_cp4.py): cùng assignment dưới ba `PYTHONHASHSEED` (1, 97, random), ID khác nhau trong cùng depot không bị rút gọn thành một key; ba bộ dữ liệu seed 1/17/101 và n=1/2/4/8 đều ở trong khoảng rank và đạt imbalance ≤1,25. Runner process thật xác nhận đúng-một-lần trên bộ mặc định. Hash modulo n bảo đảm mapping ổn định khi n cố định; khi đổi n nhiều ID có thể chuyển worker, không coi đây là consistent hashing hoặc cơ chế chống trùng khi retry hệ phân tán.
+
+## 9. CP4 — Policy queue và so sánh A/B
+
+### Cách tính target
+
+Giữ nguyên toàn bộ `policy_cpu`, Obs, MIN/MAX, chu kỳ quyết định 5 s và harness. Chỉ cài `policy_queue` theo kế hoạch mục 7:
+
+```text
+current = ready + starting
+growth = max(0, (waiting - previous_waiting) / elapsed_seconds)
+horizon = max(DECIDE_EVERY, cold_s)
+projected_queue = waiting + growth · max(0, cold_s)
+extra = ceil(projected_queue / (capacity · horizon))
+desired = max(current, ready + extra)       khi waiting > 0
+```
+
+`growth` là tốc độ tăng ròng backlog, không phải số request đến mỗi giây. Vì vậy phép dự phóng không phải dự báo tải chính xác. So target tuyệt đối `ready + extra` với `current` tránh cộng lại toàn bộ extra vào cả worker đang Starting. Starting chưa xử lý việc hiện tại; chỉ dự kiến giúp giảm backlog sau cold start. Policy không đọc seed, trace, reference cost hoặc thời điểm burst trong tương lai; không dùng CPU thấp làm tín hiệu queue đã rỗng.
+
+Khi backlog rỗng, giữ pending worker; chờ `max(2·DECIDE_EVERY, cold_s)` kể từ áp lực queue hoặc lần giảm gần nhất rồi giảm về `ceil(current/2)`. Clamp về [1,16]. Đây là chọn lựa giữa chi phí giữ worker và trả cold start khi phải bật lại. Chỉ một policy được cài và kiểm tra trong CP4, không tìm tham số theo từng public seed. Policy chưa cam kết xử lý tốt mọi kiểu tải hoặc cold start.
+
+### A/B với seed MSSV và cold start S1
+
+Hai lệnh CLI dùng cùng **seed 1391**, `cold_s = 0.17304379993584007` từ [s1.json](../../results/s1.json), `capacity = 8 tasks/s/worker` mặc định của simulator, 90 s sinh tải. Capacity 8 là thông số mô phỏng của lab, không phải throughput GPU 5.213,87 ảnh/s đã đo ở S1.
+
+| Chỉ số | A — CPU | B — Queue |
+|---|---:|---:|
+| Tổng task đã phục vụ | 1.546 | 1.546 |
+| p95 wait | 113 s | 3 s |
+| Tỷ lệ task chờ >2 s | 93,5964% | 10,8668% |
+| Worker-seconds | 196 | 325 |
+| Late task-seconds ngoài SLO | 84.182 | 171 |
+| Cost mô phỏng | 17.032,4 | 359,2 |
+| Số lần đổi target thực thi | 0 | 10 |
+| Thời gian replay kể cả drain | 196 s | 90 s |
+
+Nguồn raw: [autoscale_cpu_sim.json](../../results/s2/autoscale_cpu_sim.json), [autoscale_queue_sim.json](../../results/s2/autoscale_queue_sim.json). Simulator tiếp tục tới khi queue rỗng nên hai khoảng drain khác nhau, nhưng cả hai xử lý đủ cùng 1.546 task. Cost theo lab là **worker-seconds + 0,2 × late task-seconds**, không phải tiền USD: `196 + 0,2×84182 = 17032,4`; `325 + 0,2×171 = 359,2`.
+
+CPU policy giữ một worker. Trong mô phỏng IO, CPU tối đa chỉ 0,15 trong khi target CPU policy là 0,60, nên tín hiệu CPU không phản ánh backlog lên tới 942 task. Queue policy lên tối đa 10 worker, giảm cost **97,89%** và p95 wait **97,35%**, nhưng worker-seconds tăng **65,82%**. Kết quả xác nhận đánh đổi dự kiến; không kết luận queue luôn ít tốn tài nguyên hơn CPU policy.
+
+**SLO chưa đạt hoàn toàn:** p95 queue 3 s vẫn lớn hơn SLO wait 2 s và 10,87% task vi phạm. Chu kỳ quyết định 5 s và cold start có thể khiến phản ứng trễ; chưa tách riêng tác động của từng yếu tố. Simulator có bước 1 s, nên cold S1 0,173 s được đưa vào lịch Ready theo các mốc nguyên giây, không phải mô phỏng chính xác độ trễ dưới 1 s. Đây là số đo mô phỏng, không phải latency request end-to-end hoặc chứng minh đạt SLO production. Chưa chạy `--live` vì đây là tùy chọn, không thay kết quả replay bắt buộc.
+
+### Kiểm tra nhiều seed và cold start
+
+[cp4_validation.json](../../results/s2/cp4_validation.json) do `python -m submission.s2.check_cp4` sinh từ mã kiểm tra và replay frozen. **9 kiểm tra tính đúng đạt**, gồm cả scale-up với CPU=0 nhưng có queue, không xin trùng pending worker, giữ pending qua cold start, cooldown/giảm dần và clamp target. **12 cặp replay** gồm seed 11/12/13 (public) và 101/202/303 (ngoài bộ public), mỗi seed cold 10/40 s: cả hai policy đều drain đủ cùng số task; queue cost thấp hơn CPU, công thức cost đúng và target nằm [1,16]. Các seed bổ sung không phải seed ẩn của TA, chưa chứng minh khả năng tổng quát tuyệt đối.
+
+| Public seed/cold | Cost Queue | Cost tham chiếu công khai | Tỷ lệ Queue/tham chiếu |
+|---|---:|---:|---:|
+| 11 / 10 s | 800,0 | 886,6 | 0,902323× |
+| 11 / 40 s | 9.094,8 | 9.108,2 | 0,998529× |
+| 12 / 10 s | 773,2 | 1.223,6 | 0,631906× |
+| 12 / 40 s | 9.725,6 | 9.578,2 | 1,015389× |
+| 13 / 10 s | 448,0 | 776,8 | 0,576725× |
+| 13 / 40 s | 6.413,4 | 6.558,6 | 0,977861× |
+
+Cả sáu tỷ lệ ≤1,25 và cost Queue thấp hơn CPU, đạt guard public của grader. Reference cost chỉ dùng đối chiếu sau triển khai, không được policy đọc. Với cold 40 s, p95 wait ở các public seed vẫn 31–33 s; giữ bằng chứng này để nêu giới hạn cold start dài. Không sửa trace, penalty, ngưỡng hoặc policy CPU để làm đẹp kết quả.
+
+## 10. Chốt CP4 và export S2
+
+Các lệnh đã chạy tại root:
+
+```powershell
+.\.venv\Scripts\python.exe run.py s2 shard
+.\.venv\Scripts\python.exe run.py s2 autoscale --policy cpu
+.\.venv\Scripts\python.exe run.py s2 autoscale --policy queue
+.\.venv\Scripts\python.exe -m submission.s2.check_cp4
+.\.venv\Scripts\python.exe run.py s2 export
+.\.venv\Scripts\python.exe -m submission.s2.selfcheck
+```
+
+[s2.json](../../results/s2.json) được CLI export, chứa đủ matrix, scale_w1_processes, shard, autoscale_cpu_sim và autoscale_queue_sim; timeline giữ trong raw hai policy. Không dùng fixture, không sửa JSON raw, không sửa dự đoán CP3 hoặc code S1. Code policy/shard được checksum chuẩn hóa LF trong validation để đối chiếu khi clone Windows/Linux.
+
+Tự kiểm riêng grader S1/S2 từ file có main guard cho kết quả **S1 25/25, S2 30/30 điểm script công khai ước tính**, FROZEN nguyên vẹn. Bằng chứng ở [public_selfcheck.json](../../results/s2/public_selfcheck.json), lệnh tái lập [selfcheck.py](selfcheck.py). Lượt gọi tự kiểm đầu qua stdin bị lỗi Windows spawn không import được `<stdin>`; đã dừng process đó và chạy lại bằng module có main guard, không sửa file frozen hoặc nhận lượt lỗi là kết quả đạt.
+
+CP3–CP4 đã đủ sản phẩm thực nghiệm S2; học viên đã đọc duyệt và yêu cầu commit/push bản cập nhật code/kết quả/FINDINGS/báo cáo. Mốc chốt CP4 là **`S2: shard and queue autoscaling`**. Điểm S2 chính thức còn seed ẩn, phần TA 10 điểm và vấn đáp; S1 vẫn áp dụng ngưỡng GPU chưa hiệu chuẩn. CP5 chưa thực hiện.
+
+Nguồn bổ sung CP4: [Python 3.12 hash và hash randomization](https://docs.python.org/3.12/reference/datamodel.html#object.__hash__), [hashlib SHA-256](https://docs.python.org/3.12/library/hashlib.html), [Kubernetes HPA](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/) cho khái niệm tín hiệu metric và ổn định scale-down. Controller và công thức chi phí thực tế là code lab, không coi policy này là bản cài HPA/KEDA production.

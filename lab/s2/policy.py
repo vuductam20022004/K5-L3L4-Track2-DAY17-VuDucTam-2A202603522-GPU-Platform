@@ -50,15 +50,38 @@ def policy_cpu(obs: Obs, mem: dict) -> int:
 
 
 def policy_queue(obs: Obs, mem: dict) -> int:
-    """TODO (section 2, stage 6): scale on the work that is waiting, not on CPU.
+    """Project growing backlog through cold start; count pending workers once.
 
-    Things a good answer thinks about (no formula given on purpose):
-      * how much work one worker clears per decision interval
-      * workers that are still starting will help soon, but not now
-      * a burst that lasts less than one cold start
-      * scaling down too eagerly, then paying the cold start again
+    Keep spare capacity through short idle periods, then halve it gradually.
+    No trace/seed access, and no assumption that low IO-worker CPU means idle.
     """
-    raise NotImplementedError("TODO: section 2, stage 6")
+    current = obs.ready + obs.starting
+    previous_t = mem.get("previous_t", obs.t)
+    previous_q = mem.get("previous_q", obs.waiting)
+    elapsed = max(1.0, obs.t - previous_t)
+    growth = max(0.0, (obs.waiting - previous_q) / elapsed)
+    mem["previous_t"], mem["previous_q"] = obs.t, obs.waiting
+    mem.setdefault("last_pressure", obs.t)
+    mem.setdefault("last_reduction", obs.t)
+
+    if obs.waiting > 0:
+        mem["last_pressure"] = obs.t
+        horizon = max(float(DECIDE_EVERY), obs.cold_s)
+        projected = obs.waiting + growth * max(0.0, obs.cold_s)
+        extra = math.ceil(projected / (max(obs.capacity, 1e-6) * horizon))
+        # Compare an absolute target to ready + starting, not current + extra:
+        # pending workers can clear future work, but are not ready right now.
+        desired = max(current, obs.ready + extra)
+    else:
+        desired = current
+        cooldown = max(2.0 * DECIDE_EVERY, obs.cold_s)
+        quiet_since = max(mem["last_pressure"], mem["last_reduction"])
+        if obs.starting == 0 and obs.t - quiet_since >= cooldown:
+            desired = math.ceil(current / 2)
+            if desired < current:
+                mem["last_reduction"] = obs.t
+
+    return max(MIN_WORKERS, min(MAX_WORKERS, desired))
 
 
 POLICIES = {"cpu": policy_cpu, "queue": policy_queue}

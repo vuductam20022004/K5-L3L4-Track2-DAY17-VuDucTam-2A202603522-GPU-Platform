@@ -1,0 +1,77 @@
+{
+  "kind": "public_script_estimate_only_S1_S2_not_TA_or_hidden_seeds",
+  "time": 1796138281.8654487,
+  "frozen_ok": true,
+  "s1": {
+    "got": 25,
+    "max": 25,
+    "items": {
+      "s1.baseline valid on a GPU": {
+        "got": 3,
+        "max": 3
+      },
+      "s1.≥3 optimised runs, predictions unchanged": {
+        "got": 6,
+        "max": 6
+      },
+      "s1.infer speed-up 3.16× (floor 2.0× for NVIDIA GeForce RTX 2050)": {
+        "got": 8,
+        "max": 8
+      },
+      "s1.train speed-up 1.28×, loss not worse": {
+        "got": 4,
+        "max": 4
+      },
+      "s1.timings internally consistent": {
+        "got": 2,
+        "max": 2
+      },
+      "s1.results/s1.json exported from a real run": {
+        "got": 2,
+        "max": 2
+      },
+      "s1.submission/s1/STACK.md present (TA reads it)": {
+        "got": 0,
+        "max": 0
+      },
+      "s1.submission/s1/OPTIMISE.md present (TA reads it)": {
+        "got": 0,
+        "max": 0
+      }
+    }
+  },
+  "s2": {
+    "got": 30,
+    "max": 30,
+    "items": {
+      "s2.predictions saved before measuring": {
+        "got": 3,
+        "max": 3
+      },
+      "s2.matrix: 12/12 cells ran": {
+        "got": 6,
+        "max": 6
+      },
+      "s2.demo_spawn runs under spawn": {
+        "got": 3,
+        "max": 3
+      },
+      "s2.shard: every parcel exactly once": {
+        "got": 4,
+        "max": 4
+      },
+      "s2.shard: imbalance 1.03× (≤ 1.25)": {
+        "got": 3,
+        "max": 3
+      },
+      "s2.queue policy cost vs reference on public seeds (×0.90, ×1.00, ×0.63, ×1.02, ×0.58, ×0.98; ≤ ×1.25 = full)": {
+        "got": 8,
+        "max": 8
+      },
+      "s2.w1 scaling curve measured (efficiency shape checked by TA)": {
+        "got": 3,
+        "max": 3
+      }
+    }
+  }
+}
