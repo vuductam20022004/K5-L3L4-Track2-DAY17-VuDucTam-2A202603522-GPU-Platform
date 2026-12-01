@@ -1,10 +1,10 @@
-# S1 — Baseline và kết quả thử nghiệm H1–H3
+# S1 — Baseline và kết quả thử nghiệm H1–H5
 
 > Vũ Đức Tâm — MSSV 2A202603522.
 
 ## 1. Phạm vi hiện tại và bằng chứng
 
-Hiện có bốn tag: **`baseline`**, **`workers2`**, **`infer64`** và **`amp_fp16`**. Đã có ba lượt thử hợp lệ ngoài baseline: H1 đổi số worker, H2 đổi batch inference so với baseline, H3 bật AMP FP16 so với H2. Đã chọn `infer64` và export [results/s1.json](../../results/s1.json); đủ các sản phẩm thực nghiệm chính của CP2, với giới hạn điểm tự kiểm ở mục 12.
+Hiện có sáu tag: **`baseline`**, **`workers2`**, **`infer64`**, **`amp_fp16`**, **`gpu_preprocess`** và **`loss_sync`**. Đã có năm lượt thử hợp lệ ngoài baseline, gồm cả thay đổi không giúp ích. Chọn `loss_sync` và export [results/s1.json](../../results/s1.json). Tự kiểm riêng script S1 đạt **25/25 điểm ước tính**; ngưỡng GPU còn tạm thời và phần TA chưa chấm. Mục 12 giữ lại mốc 22/25 sau H3; kết quả cuối ở mục 16–17.
 
 - [Benchmark baseline](../../results/s1/bench_baseline.json): cấu hình, train, inference và guard tính đúng.
 - [Profile baseline summary](../../results/s1/profile_baseline_summary.json): median thời gian chờ dữ liệu và nhóm truyền/tính toán.
@@ -12,6 +12,8 @@ Hiện có bốn tag: **`baseline`**, **`workers2`**, **`infer64`** và **`amp_f
 - [Profile workers2 summary](../../results/s1/profile_workers2_summary.json): kiểm tra thay đổi thời gian chờ dữ liệu.
 - [Benchmark infer64](../../results/s1/bench_infer64.json): kết quả H2 với batch inference 64 và worker 0.
 - [Benchmark amp_fp16](../../results/s1/bench_amp_fp16.json): kết quả H3 bật AMP FP16 trên cấu hình H2.
+- [Benchmark gpu_preprocess](../../results/s1/bench_gpu_preprocess.json), [profile H4](../../results/s1/profile_gpu_preprocess_summary.json) và [kiểm chứng preprocessing](../../results/s1/preprocess_validation.json).
+- [Benchmark loss_sync](../../results/s1/bench_loss_sync.json): kết quả H5, cấu hình được chọn cuối CP2.
 - [Stack GPU](STACK.md): môi trường thực thi và tương thích.
 - Trace của hai tag có tại `results/s1/trace_baseline.json` và `results/s1/trace_workers2.json` trên máy local; trace lớn và checkpoint `.pt` được Git bỏ qua theo cấu hình repo.
 
@@ -30,7 +32,7 @@ Thời điểm ghi trong JSON, quy đổi GMT+7: baseline ngày 01/12/2026 lúc 
 | Số bước train | 625 |
 | `pipeline_sha` trong benchmark, 16 ký tự đầu | `39106c29a962b173` |
 
-Cấu hình baseline được giữ trong commit `5bc4d62`; H1 tại `29779ae`, H2 tại `5383d9b`. H3 bật AMP FP16 có hash `b82b7cc9a60d7559`, được lưu ở commit local `a1b6b1a`, chưa push tại thời điểm chốt. Sau so sánh, đã phục hồi đúng code H2: worker 0, batch train 16, batch inference 64, FP32, hash `604becfe4ad73937`, khớp tag được export. Các bằng chứng trước đó được giữ nguyên.
+Cấu hình baseline được giữ trong commit `5bc4d62`; H1 tại `29779ae`, H2 tại `5383d9b`. H3 bật AMP FP16 có hash `b82b7cc9a60d7559`, lưu ở commit `a1b6b1a`; H4 hash `6f83fc8b9b1aef1e`, lưu ở commit `46e95fb`. Sau H3 đã phục hồi H2 trước khi thử H4, rồi dùng H4 làm đối chứng H5. Code cuối CP2 là H5: worker 0, batch train 16, batch inference 64, FP32, preprocessing GPU, gom đọc loss, hash `e223d506beebe6f9`, khớp tag được export. H5 và bản tổng hợp cuối đã được học viên đọc duyệt; các bằng chứng trước đó giữ nguyên.
 
 ## 3. Kết quả baseline
 
@@ -303,3 +305,52 @@ Profile H4 ghi nhận median chờ dữ liệu **1,208800 ms** và nhóm chuyể
 - Guard: GPU hợp lệ, đủ ảnh/bước, agreement ≥98%, loss phần cuối ≤1,15× baseline. Kiểm tra contract list loss và đo lại bằng CLI.
 - Không dùng profiler frozen để khẳng định hiệu quả H5 vì vòng đó không gọi `train_one_epoch` đã sửa.
 - Trạng thái khi ghi kế hoạch: chưa sửa vòng ghi loss hoặc chạy tag H5.
+
+## 16. Kết quả H5 — `loss_sync`
+
+Chỉ đổi cách lấy scalar loss so với H4: giữ tensor `detach()`, đọc trung bình khi in log mỗi 100 bước, cuối epoch gom về CPU và trả đủ danh sách loss. Không giữ graph, không thay forward/backward, optimizer, precision, dữ liệu hoặc batch. Chuyển loss cuối epoch vẫn nằm trong vùng đo train. Hash pipeline `e223d506beebe6f9`.
+
+| Chỉ số | Đối chứng H4 | H5 |
+|---|---:|---:|
+| Thời gian train | 14,874340 s | 13,418689 s |
+| Throughput train | 672,298751 ảnh/s | 745,229301 ảnh/s |
+| Loss trung bình phần cuối | 1,890892 | 1,870712 |
+| Throughput inference | 4.134,937909 ảnh/s | 5.213,870355 ảnh/s |
+| p50 theo batch inference | 9,128800 ms | 9,140350 ms |
+| p95 theo batch inference | 21,295360 ms | 9,366645 ms |
+| Cold start | 0,148542 s | 0,173044 s |
+| Agreement với FP32 | 100% | 100% |
+
+[bench_loss_sync.json](../../results/s1/bench_loss_sync.json) xác nhận GPU hợp lệ, **10.000 ảnh train/625 bước/625 loss**, inference 2.000 ảnh; agreement chính xác `1.0`. Loss phần cuối cao hơn baseline **2,48%**, dưới guard 15%.
+
+Train H5/H4 đạt **1,108479×**, phù hợp giả thuyết giảm đồng bộ khi ghi loss. Chỉ có một lượt đo cho mỗi cấu hình và chưa tách riêng chi phí từng lần đồng bộ, nên chưa khẳng định mức tăng này ổn định. Inference không đổi về code so với H4; số đo cao hơn **1,260931×** và p95 giảm trong lượt H5 không được quy cho việc đổi log loss của train. Cần lặp đo có kiểm soát nếu muốn khẳng định tác động nhân quả hoặc độ ổn định; ở đây giữ nguyên cả hai raw kết quả.
+
+So baseline, H5 đạt train **1,283310×**, inference **3,163206×**, vượt cả mục tiêu tạm 1,2× và 2×. Không tạo profile H5 để gán hiệu quả cho `train_one_epoch`, vì profiler frozen dùng vòng train riêng.
+
+## 17. Chốt CP2 sau H5
+
+Chọn H5 `loss_sync`: qua guard, có throughput train và inference cao nhất trong sáu tag đã đo, batch inference 64. Giữ FP32; không chọn AMP hoặc worker 2. Đây là lựa chọn theo throughput cho bài lab; p95 theo batch 9,366645 ms vẫn cao hơn baseline 6,764590 ms và phạm vi timing preprocessing thay đổi như mục 14, nên không khẳng định đạt SLO request thực tế.
+
+Đã chạy:
+
+```powershell
+.\.venv\Scripts\python.exe run.py s1 report
+.\.venv\Scripts\python.exe run.py s1 export --tag loss_sync
+```
+
+Export cuối [s1.json](../../results/s1.json): `source: bench_loss_sync.json`, `valid: true`, `X_gpu_img_s: 5213.870355030262`, `batch: 64`, `p50_ms: 9.140349982772022`, `p95_ms: 9.366644953843206`, `T_cold_s: 0.17304379993584007`.
+
+Tự kiểm chỉ phần `_s1` của [grader/evaluate.py](../../grader/evaluate.py) đạt **25/25 điểm script ước tính**:
+
+| Mục script S1 | Điểm |
+|---|---:|
+| Baseline hợp lệ trên GPU | 3/3 |
+| Ít nhất ba lượt tối ưu hợp lệ, đạt guard dự đoán | 6/6 |
+| Inference speed-up | 8/8 |
+| Train speed-up và loss guard | 4/4 |
+| Timing nhất quán | 2/2 |
+| Export từ lượt đo thật | 2/2 |
+
+Kiểm tra FROZEN trả danh sách rỗng; code hiện tại khớp hash H5. Các raw kết quả trước được giữ nguyên; không sửa ngưỡng hoặc hạ tầng chấm. Không chạy `grade` tổng vì S2/S3 chưa thực hiện. `GPU_THRESHOLDS_CALIBRATED = False` vẫn áp dụng: 25/25 là tự kiểm script công khai, không phải điểm chính thức; TA 10 điểm và vấn đáp chưa chấm.
+
+CP2 đã có đủ baseline/profile, năm lượt thử, thay đổi không giúp ích, STACK, OPTIMISE, báo cáo và export. Học viên đã đọc duyệt và yêu cầu commit/push. Mốc chốt H5 là **`S1: loss_sync`**, cùng lịch sử H3/H4 đã lưu trước đó.

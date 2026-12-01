@@ -104,10 +104,13 @@ def train_one_epoch(model, opt, loader, device) -> list[float]:
         opt.zero_grad()
         loss.backward()
         opt.step()
-        losses.append(loss.item())
+        # Keep detached scalars on-device instead of synchronising every step.
+        losses.append(loss.detach())
         if step % 100 == 0:
-            print(f"  step {step:4d}  loss {np.mean(losses[-100:]):.3f}")
-    return losses
+            recent_loss = torch.stack(losses[-100:]).mean().item()
+            print(f"  step {step:4d}  loss {recent_loss:.3f}")
+    # The benchmark times this transfer too; preserve one float per train step.
+    return torch.stack(losses).cpu().tolist() if losses else []
 
 
 def prepare_for_inference(model, device):

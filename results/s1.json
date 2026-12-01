@@ -1,0 +1,11 @@
+{
+  "source": "bench_loss_sync.json",
+  "gpu": "NVIDIA GeForce RTX 2050",
+  "valid": true,
+  "X_gpu_img_s": 5213.870355030262,
+  "batch": 64,
+  "p50_ms": 9.140349982772022,
+  "p95_ms": 9.366644953843206,
+  "T_cold_s": 0.17304379993584007,
+  "time": 1796136179.2354684
+}
