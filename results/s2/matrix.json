@@ -1,0 +1,45 @@
+{
+  "n": 8,
+  "seconds": {
+    "w1/sequential": 2.151999599998817,
+    "w1/threads": 1.8575959999579936,
+    "w1/processes": 0.8222449999302626,
+    "w1/async": 1.8657648999942467,
+    "w2/sequential": 1.5295412000268698,
+    "w2/threads": 0.26537200005259365,
+    "w2/processes": 0.6417611000360921,
+    "w2/async": 1.4739807000150904,
+    "w3/sequential": 7.489551599952392,
+    "w3/threads": 0.794090999988839,
+    "w3/processes": 1.083963599987328,
+    "w3/async": 0.7628235999727622
+  },
+  "time": 1796137125.863449,
+  "fingerprint": {
+    "python": "3.12.13",
+    "os": "Windows 11",
+    "machine": "AMD64",
+    "cpu_count": 12,
+    "node_hash": "6840c05d3c6b",
+    "time": 1796137125.8953736,
+    "nvidia_smi": {
+      "name": "NVIDIA GeForce RTX 2050",
+      "driver": "555.97",
+      "memory": "4096 MiB",
+      "uuid_hash": "904774b48f45"
+    },
+    "torch": "2.6.0+cu124",
+    "torch_cuda": "12.4",
+    "torch_hip": null,
+    "cuda_available": true,
+    "gpu": "NVIDIA GeForce RTX 2050",
+    "capability": [
+      8,
+      6
+    ],
+    "cudnn": 90100,
+    "mps_available": false
+  },
+  "predictions_sha": "edf8f0e489f9e4d0",
+  "predictions_mtime": 1796136982.1299975
+}

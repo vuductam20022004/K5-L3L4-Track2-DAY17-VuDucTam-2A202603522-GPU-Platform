@@ -1,0 +1,44 @@
+{
+  "kind": "derived_fit_not_raw_benchmark",
+  "source": "results/s2/scale_w1_processes.json",
+  "source_sha256": "8577a60c36306c0696f929efd79d28aae0a1c7b3396e41972395b20e54ac2070",
+  "method": "OLS in T(n)/T(1), fixed measured T(1), constrained 0<=s<=1",
+  "s_unconstrained": 0.21834372677294747,
+  "s": 0.21834372677294747,
+  "asymptotic_speedup_model_only": 4.5799346506523895,
+  "rmse_seconds": 0.05219222648990259,
+  "points": [
+    {
+      "n": 1,
+      "seconds": 2.6155139000620693,
+      "speedup": 1.0,
+      "efficiency": 1.0,
+      "fitted_seconds": 2.6155139000620693,
+      "residual_seconds": 0.0
+    },
+    {
+      "n": 2,
+      "seconds": 1.4978387999581173,
+      "speedup": 1.746191846636103,
+      "efficiency": 0.8730959233180515,
+      "fitted_seconds": 1.5932974762140342,
+      "residual_seconds": -0.09545867625591686
+    },
+    {
+      "n": 4,
+      "seconds": 1.1154256999725476,
+      "speedup": 2.3448571250657406,
+      "efficiency": 0.5862142812664352,
+      "fitted_seconds": 1.0821892642900164,
+      "residual_seconds": 0.03323643568253121
+    },
+    {
+      "n": 8,
+      "seconds": 0.8526945998892188,
+      "speedup": 3.0673513124181553,
+      "efficiency": 0.3834189140522694,
+      "fitted_seconds": 0.8266351583280076,
+      "residual_seconds": 0.026059441561211205
+    }
+  ]
+}
