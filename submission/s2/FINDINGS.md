@@ -71,7 +71,7 @@ T(n)/T(1) = 1/n + s·(1−1/n)
 s = Σ[(1−1/n)·(T(n)/T(1)−1/n)] / Σ[(1−1/n)²], n > 1
 ```
 
-Giữ `T(1)` đo được, ràng buộc `0 ≤ s ≤ 1`. Kết quả không cần chạm biên: **`s = 0.21834372677294747`**, khoảng **21,83%**, RMSE thời gian **0,052192 s** trên bốn điểm. [fit_amdahl.py](fit_amdahl.py) sinh [amdahl_w1_fit.json](../../results/s2/amdahl_w1_fit.json), ghi rõ đây là kết quả suy ra từ raw cùng SHA-256 nguồn, không phải lượt benchmark mới.
+Giữ `T(1)` đo được, ràng buộc `0 ≤ s ≤ 1`. Kết quả không cần chạm biên: **`s = 0.21834372677294747`**, khoảng **21,83%**, RMSE thời gian **0,052192 s** trên bốn điểm. [fit_amdahl.py](fit_amdahl.py) sinh [amdahl_w1_fit.json](../../results/s2/amdahl_w1_fit.json), ghi rõ đây là kết quả suy ra từ raw cùng SHA-256 nguồn, không phải lượt benchmark mới. Checksum chuẩn hóa CRLF thành LF theo `.gitattributes` trước khi tính để khớp trên Windows/Linux và bản clone; không sửa file raw hoặc giá trị đo.
 
 `s` ở đây là phần không song song được **hiệu dụng của phép đo**, gộp cả chi phí khởi động, điều phối/truyền task và các giới hạn hệ thống; không chứng minh 21,83% dòng code Python là tuần tự. Thêm process vẫn giảm thời gian ở các điểm đã đo nhưng hiệu suất giảm. Mô hình dự báo giới hạn `1/s ≈ 4,58×` khi n rất lớn, song đây là ngoại suy dưới giả định Amdahl; overhead có thể phụ thuộc n nên không phải mức bảo đảm. Chỉ một lượt đo cho mỗi n, chưa có độ bất định hoặc phép fit nhiều biến tách overhead.
 

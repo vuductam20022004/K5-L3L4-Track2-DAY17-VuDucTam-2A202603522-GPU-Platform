@@ -29,14 +29,17 @@ def main():
                        "residual_seconds": seconds-fitted})
     out = {"kind": "derived_fit_not_raw_benchmark",
            "source": "results/s2/scale_w1_processes.json",
-           "source_sha256": hashlib.sha256(raw).hexdigest(),
+           # Git stores text as LF; the frozen CLI writes CRLF on Windows.
+           # Hash canonical LF bytes so evidence survives a clean clone.
+           "source_sha256": hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(),
+           "source_hash_normalization": "CRLF to LF, matching .gitattributes",
            "method": "OLS in T(n)/T(1), fixed measured T(1), constrained 0<=s<=1",
            "s_unconstrained": s_raw, "s": s,
            "asymptotic_speedup_model_only": 1/s if s > 0 else None,
            "rmse_seconds": math.sqrt(sum(p["residual_seconds"]**2 for p in points)/len(points)),
            "points": points}
     text = json.dumps(out, indent=2, allow_nan=False) + "\n"
-    (root / "results/s2/amdahl_w1_fit.json").write_text(text, encoding="utf-8")
+    (root / "results/s2/amdahl_w1_fit.json").write_text(text, encoding="utf-8", newline="\n")
     print(text, end="")
 
 

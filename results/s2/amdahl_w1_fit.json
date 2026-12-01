@@ -1,7 +1,8 @@
 {
   "kind": "derived_fit_not_raw_benchmark",
   "source": "results/s2/scale_w1_processes.json",
-  "source_sha256": "8577a60c36306c0696f929efd79d28aae0a1c7b3396e41972395b20e54ac2070",
+  "source_sha256": "b3cbb4df600d28db02a7249dc14d80adb2784a55259d717dac4a9e0d78d76b0b",
+  "source_hash_normalization": "CRLF to LF, matching .gitattributes",
   "method": "OLS in T(n)/T(1), fixed measured T(1), constrained 0<=s<=1",
   "s_unconstrained": 0.21834372677294747,
   "s": 0.21834372677294747,
